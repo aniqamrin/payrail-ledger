@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Run unit, concurrency, and reconciliation tests
+        run: npm test
+
+      - name: Run end-to-end demo smoke check
+        run: npm run demo
+
+      - name: Check for accidental secrets or binary artifacts
+        run: |
+          if find . -maxdepth 3 \( -name "*.exe" -o -name ".env" \) | grep -q .; then
+            echo "Disallowed binary or .env file detected"
+            exit 1
+          fi
+
+  docker-build:
+    runs-on: ubuntu-latest
+    needs: test-and-verify
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build -t payrail-ledger:ci .

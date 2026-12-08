@@ -1,0 +1,160 @@
+openapi: 3.1.0
+info:
+  title: PayRail Ledger API
+  version: 1.0.0
+  description: >
+    Real-time retail payment switch, idempotent double-entry ledger, transactional outbox
+    webhooks, settlement reconciliation, and NFP-inspired risk monitoring API.
+servers:
+  - url: http://localhost:8080
+paths:
+  /healthz:
+    get:
+      summary: Liveness check
+      responses:
+        "200":
+          description: Service alive
+  /readyz:
+    get:
+      summary: Readiness and ledger invariant check
+      responses:
+        "200":
+          description: Ledger invariants verified
+        "503":
+          description: Invariant failure
+  /metrics:
+    get:
+      summary: Prometheus text exposition metrics
+      responses:
+        "200":
+          description: Prometheus metrics payload
+  /v1/accounts:
+    post:
+      summary: Create a participant account with optional double-entry opening balance
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, ownerName, bic]
+              properties:
+                id: { type: string }
+                ownerName: { type: string }
+                bic: { type: string, example: MBBEMYKL }
+                initialBalanceSen: { type: integer, minimum: 0 }
+      responses:
+        "201":
+          description: Account created
+        "409":
+          description: Account already exists
+  /v1/accounts/{id}:
+    get:
+      summary: Fetch account balance and metadata
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Account details
+        "404":
+          description: Account not found
+  /v1/proxies:
+    post:
+      summary: Register a DuitNow-style proxy (MOBILE, NRIC, BRN)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [proxyType, proxyValue, accountId]
+              properties:
+                proxyType: { type: string, enum: [MOBILE, NRIC, BRN] }
+                proxyValue: { type: string }
+                accountId: { type: string }
+      responses:
+        "201":
+          description: Proxy registered
+  /v1/transfers:
+    post:
+      summary: Execute an idempotent real-time MYR transfer
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [debtorAccountId, amountSen, currency]
+              properties:
+                uetr: { type: string, format: uuid }
+                debtorAccountId: { type: string }
+                creditorAccountId: { type: string }
+                creditorProxy:
+                  type: object
+                  properties:
+                    proxyType: { type: string, enum: [MOBILE, NRIC, BRN] }
+                    proxyValue: { type: string }
+                amountSen: { type: integer, minimum: 1 }
+                currency: { type: string, enum: [MYR] }
+                remittanceInfo: { type: string, maxLength: 140 }
+      responses:
+        "201":
+          description: Transfer settled
+        "200":
+          description: Idempotent replay served
+        "409":
+          description: Idempotency-Key conflict
+        "422":
+          description: Insufficient funds
+  /v1/transfers/{id}/reverse:
+    post:
+      summary: Create an atomic compensating reversal without mutating original entries
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string }
+      responses:
+        "201":
+          description: Compensating reversal posted
+        "409":
+          description: Already reversed or idempotency conflict
+  /v1/reconcile:
+    post:
+      summary: Reconcile external camt.054-style settlement CSV or JSON against internal ledger
+      responses:
+        "200":
+          description: Reconciliation report generated
+  /v1/audit/verify:
+    get:
+      summary: Verify global double-entry balance and SHA-256 audit hash chain
+      responses:
+        "200":
+          description: All financial & audit invariants intact
+  /v1/risk-alerts:
+    get:
+      summary: List NFP-inspired velocity, fan-in mule, and high-value alerts
+      responses:
+        "200":
+          description: Risk alert list
